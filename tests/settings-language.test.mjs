@@ -22,7 +22,7 @@ test('partial patches preserve nested settings and explicit locale preferences',
     const second = patchSettings(first, { toolbar: { show: false }, enabledLanguages: { css: false } });
     assert.equal(second.toolbar.position, 'bottom');
     assert.equal(second.toolbar.show, false);
-    assert.equal(second.enabledLanguages.markdown, true);
+    assert.equal(Object.hasOwn(second, 'enabledLanguages'), false);
     assert.equal(second.locale, 'ru-ru');
     assert.equal(DEFAULTS.toolbar.show, true);
     assert.equal(Object.isFrozen(second.toolbar), true);
@@ -33,9 +33,11 @@ test('field purpose takes precedence over prompt markup and conservative content
     assert.equal(detectLanguage(field('{{char}}'), DEFAULTS), 'markdown');
     assert.equal(detectLanguage(field('[OOC: hello]'), DEFAULTS), 'markdown');
     assert.equal(detectLanguage(field('<system>instructions</system>', 'system_prompt'), DEFAULTS), 'markdown');
-    assert.equal(detectLanguage(field('[[abc]]', 'regex_find'), DEFAULTS), 'plain');
+    assert.equal(detectLanguage(field('[[abc]]', 'regex_find'), DEFAULTS), 'markdown');
     assert.equal(detectLanguage(field('body { color: red; }', 'custom_css'), DEFAULTS), 'css');
-    assert.equal(detectLanguage(field('{"a":1}'), DEFAULTS), 'json');
+    assert.equal(detectLanguage(field('{"a":1}'), DEFAULTS), 'markdown');
+    assert.equal(detectLanguage(field('{"a":1}'), { defaultLanguage: 'json' }), 'markdown');
+    assert.equal(normalizeSettings({ defaultLanguage: 'javascript' }).defaultLanguage, 'markdown');
     assert.equal(detectLanguage(field('<div>Hello</div>'), DEFAULTS), 'html');
     assert.equal(detectLanguage(field('<div>Hello</div>', 'character_description'), DEFAULTS), 'markdown');
 });

@@ -7,7 +7,6 @@ export const DEFAULTS = Object.freeze({
     bracketMatching: true, closeBrackets: true, indentSize: 4, lineHeight: 1.5,
     codeFolding: false, foldOnOpen: false, autocomplete: false,
     defaultLanguage: 'markdown',
-    enabledLanguages: Object.freeze(Object.fromEntries(LANGUAGES.filter(id => id !== 'plain').map(id => [id, true]))),
     toolbar: Object.freeze({ show: true, position: 'top' }),
     mobileToolbar: true, fullscreenOnMobile: false,
     rememberFullscreen: false, fullscreenState: false,
@@ -38,9 +37,6 @@ export function normalizeSettings(value) {
         show: boolean(own(toolbar, 'show'), true),
         position: choice(own(toolbar, 'position'), ['top', 'bottom'], 'top'),
     });
-    const languages = object(own(input, 'enabledLanguages'));
-    output.enabledLanguages = Object.freeze(Object.fromEntries(Object.keys(DEFAULTS.enabledLanguages)
-        .map(id => [id, boolean(own(languages, id), true)])));
     const overrides = own(input, 'profileOverrides');
     output.profileOverrides = Object.freeze(Array.isArray(overrides) ? PROFILE_KEYS.filter(key => overrides.includes(key)) : []);
     return Object.freeze(output);
@@ -52,6 +48,5 @@ export function patchSettings(current, value) {
         profileOverrides: Object.hasOwn(patch, 'profileOverrides') ? patch.profileOverrides
             : [...new Set([...current.profileOverrides, ...PROFILE_KEYS.filter(key => Object.hasOwn(patch, key))])],
         toolbar: { ...current.toolbar, ...object(own(patch, 'toolbar')) },
-        enabledLanguages: { ...current.enabledLanguages, ...object(own(patch, 'enabledLanguages')) },
     });
 }

@@ -11,15 +11,15 @@ function toast(type, key, params) {
     catch (error) { warn('toast', error); }
 }
 
+let mobile;
 function isMobileDevice() {
+    if (mobile !== undefined) return mobile;
     try {
-        const ctx = globalThis.SillyTavern?.getContext?.();
-        const im = ctx?.isMobile;
-        if (typeof im === 'function' && im()) return true;
-        if (im === true) return true;
+        const im = globalThis.SillyTavern?.getContext?.()?.isMobile;
+        if (typeof im === 'function' ? im() : im === true) return (mobile = true);
     } catch { /* ignore */ }
-    return (typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches)
-        || /Mobi|Android|iPhone|iPad/i.test(navigator.userAgent || '');
+    return (mobile = (typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches)
+        || /Mobi|Android|iPhone|iPad/i.test(navigator.userAgent || ''));
 }
 
 function mkBtn(iconClass, labelKey, handler, extraClass = '') {
@@ -283,30 +283,31 @@ export function buildToolbar({ editor, dialog, settings, onSettingsClick, onLang
 
     function updateLangChip() {
         bFormat.hidden = !markdownEnabled?.();
-        const id = getLanguage?.() || 'plain';
-        const label = id === 'plain' ? t('cmp.settings.language_plain') : id.toUpperCase();
-        langChip.querySelector('.cmp--lang-chip-text').textContent = label;
+        lcText.textContent = getLanguage().toUpperCase();
         scope.frame(updateOverflow);
     }
 
+    // Words are recounted at most every 300ms while typing; position updates instantly.
     let countedDoc;
     let words = 0;
+    let wordTimer = null;
+    const countWords = () => {
+        wordTimer = null;
+        countedDoc = editor.state.doc;
+        words = null;
+        if (countedDoc.length > 250000) return;
+        const text = countedDoc.toString();
+        const cursor = /\S+/g;
+        for (words = 0; cursor.exec(text);) words++;
+    };
     function updateStatus() {
-        if (isMobileDevice()) { status.textContent = ''; return; }
+        if (isMobileDevice()) return;
+        if (!countedDoc) countWords();
+        else if (countedDoc !== editor.state.doc && !wordTimer) wordTimer = scope.timeout(() => { countWords(); updateStatus(); }, 300);
         const sel = editor.state.selection.main;
         const line = editor.state.doc.lineAt(sel.head);
         const col = sel.head - line.from + 1;
         const chars = editor.state.doc.length;
-        if (countedDoc !== editor.state.doc) {
-            countedDoc = editor.state.doc;
-            words = null;
-            if (chars <= 250000) {
-                const text = countedDoc.toString();
-                words = 0;
-                const cursor = /\S+/g;
-                while (cursor.exec(text)) words++;
-            }
-        }
         const text = `${t('cmp.status.position', { line: line.number, col })}`
             + ` · ${words === null ? t('cmp.status.words_unavailable') : t('cmp.status.words', { count: formatNumber(words) })}`
             + ` · ${t('cmp.status.chars', { count: formatNumber(chars) })}`;

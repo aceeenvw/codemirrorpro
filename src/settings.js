@@ -1,6 +1,6 @@
 import { t, setLocale, detectLocale, getAvailableLocales, onLocaleChange, ownTranslations, translateElements } from './i18n.js';
 import { DEFAULTS, normalizeSettings, patchSettings } from './settings-model.js';
-import { THEME_IDS as THEMES, THEME_SWATCHES } from './options.js';
+import { LANGUAGES, THEME_IDS as THEMES } from './options.js';
 import { warn, fail } from './log.js';
 export { DEFAULTS } from './settings-model.js';
 
@@ -8,13 +8,12 @@ const KEY = 'codeMirrorPro';
 
 const LISTENERS = new Set();
 let cached;
+let store;
 
 function getStore() {
-    try {
-        const ctx = globalThis.SillyTavern?.getContext?.();
-        if (ctx?.extensionSettings) return ctx.extensionSettings;
-    } catch { /* ignore */ }
-    return globalThis.extension_settings || null;
+    if (store) return store;
+    try { store = globalThis.SillyTavern?.getContext?.()?.extensionSettings; } catch { /* ignore */ }
+    return (store ||= globalThis.extension_settings || null);
 }
 
 export function loadSettings() {
@@ -59,241 +58,34 @@ export function onSettingsChange(fn) {
     return () => LISTENERS.delete(fn);
 }
 
-/* ════════════════════════════════════════════════════════════════
-   Settings panel template
-   Card-based layout, iOS-style toggles, font slider, theme swatches.
-   All text driven by data-i18n; all controls wired by data-cmp/data-cmp-lang.
-   ════════════════════════════════════════════════════════════════ */
+// Settings drawer built from SillyTavern's native controls; text via data-i18n, values via data-cmp.
+const i18n = (key) => `data-i18n="cmp.settings.${key}"`;
+const check = (key, label) => `<label class="checkbox_label"><input type="checkbox" data-cmp="${key}"><span ${i18n(label)}></span></label>`;
+const row = (key, label, control) => `<div class="flex-row"><label for="cmp_set_${key.replace('.', '_')}" ${i18n(label)}></label>${control}</div>`;
+const select = (key, label, options) => row(key, label, `<select id="cmp_set_${key.replace('.', '_')}" class="flex1" data-cmp="${key}">${options
+    .map(([value, text]) => `<option value="${value}"${text ? ` ${i18n(text)}>` : `>${value}`}</option>`).join('')}</select>`);
+const number = (key, label, min, max, step) => row(key, label,
+    `<input type="number" id="cmp_set_${key}" class="text_pole flex1" data-cmp="${key}" min="${min}" max="${max}" step="${step}" inputmode="decimal">`);
+const section = (icon, title, body) => `<details class="cmp--section"><summary><h4><i class="fa-solid fa-${icon}" aria-hidden="true"></i><span ${i18n(`section_${title}`)}></span></h4></summary>${body}</details>`;
 
-function iconFor(section) {
-    return ({
-        locale:     'fa-solid fa-language',
-        appearance: 'fa-solid fa-palette',
-        editor:     'fa-solid fa-code',
-        languages:  'fa-solid fa-list-ul',
-        toolbar:    'fa-solid fa-toolbox',
-        mobile:     'fa-solid fa-mobile-screen',
-        actions:    'fa-solid fa-sliders',
-    })[section] || 'fa-solid fa-gear';
-}
-
-const TEMPLATE = `
-<div class="cmp--settings cmp--v2 inline-drawer">
-    <div class="inline-drawer-toggle inline-drawer-header">
-        <b data-i18n="cmp.settings.title"></b>
-        <div class="inline-drawer-icon fa-solid fa-circle-chevron-down down"></div>
-    </div>
-    <div class="inline-drawer-content">
-
-        <div class="cmp--settings-head">
-            <div class="cmp--settings-brand">
-                <i class="fa-solid fa-wand-magic-sparkles"></i>
-                <span data-i18n="cmp.settings.subtitle"></span>
-            </div>
-            <button type="button" class="cmp--ghost-btn" data-cmp-action="reset" title="" data-i18n-title="cmp.settings.reset">
-                <i class="fa-solid fa-rotate-left"></i>
-                <span data-i18n="cmp.settings.reset"></span>
-            </button>
-        </div>
-
-        <section class="cmp--card" data-section="locale">
-            <header class="cmp--card-head">
-                <i class="${iconFor('locale')}"></i>
-                <h4 data-i18n="cmp.settings.section_locale"></h4>
-            </header>
-            <div class="cmp--card-body">
-                <label class="cmp--row">
-                    <span class="cmp--row-label" data-i18n="cmp.settings.locale"></span>
-                    <select class="cmp--select" data-cmp="locale">
-                        <option value="auto" data-i18n="cmp.settings.locale_auto"></option>
-                    </select>
-                </label>
-            </div>
-        </section>
-
-        <section class="cmp--card" data-section="appearance">
-            <header class="cmp--card-head">
-                <i class="${iconFor('appearance')}"></i>
-                <h4 data-i18n="cmp.settings.section_appearance"></h4>
-            </header>
-            <div class="cmp--card-body">
-                <div class="cmp--row cmp--row-stack">
-                    <span class="cmp--row-label" data-i18n="cmp.settings.theme"></span>
-                    <div class="cmp--theme-grid" role="radiogroup" aria-label="Theme">
-                        ${THEMES.map(id => `
-                            <button type="button"
-                                    class="cmp--theme-swatch"
-                                    role="radio"
-                                    aria-checked="false"
-                                    data-cmp-theme="${id}"
-                                    data-i18n-title="cmp.settings.theme_${id.replace(/-/g, '_')}"
-                                    title=""
-                                    style="--sw-bg:${THEME_SWATCHES[id][0]};--sw-fg:${THEME_SWATCHES[id][1]};--sw-ac:${THEME_SWATCHES[id][2]};">
-                                <span class="cmp--theme-preview" aria-hidden="true">
-                                    <span class="cmp--theme-line cmp--theme-line-a"></span>
-                                    <span class="cmp--theme-line cmp--theme-line-b"></span>
-                                    <span class="cmp--theme-line cmp--theme-line-c"></span>
-                                </span>
-                                <span class="cmp--theme-name" data-i18n="cmp.settings.theme_${id.replace(/-/g, '_')}"></span>
-                                <i class="cmp--theme-check fa-solid fa-circle-check" aria-hidden="true"></i>
-                            </button>
-                        `).join('')}
-                    </div>
-                </div>
-
-                <div class="cmp--row">
-                    <span class="cmp--row-label" data-i18n="cmp.settings.font_size"></span>
-                    <div class="cmp--slider-wrap">
-                        <input type="range" class="cmp--slider" min="10" max="28" step="1" data-cmp="fontSize" />
-                        <span class="cmp--slider-chip"><span data-cmp-out="fontSize">14</span><em>px</em></span>
-                        <span class="cmp--slider-preview" data-cmp-preview="fontSize">Aa</span>
-                    </div>
-                </div>
-            </div>
-        </section>
-
-        <section class="cmp--card" data-section="editor">
-            <header class="cmp--card-head">
-                <i class="${iconFor('editor')}"></i>
-                <h4 data-i18n="cmp.settings.section_editor"></h4>
-            </header>
-            <div class="cmp--card-body cmp--toggle-list">
-                <label class="cmp--toggle-row">
-                    <span class="cmp--row-label" data-i18n="cmp.settings.line_numbers"></span>
-                    <span class="cmp--switch"><input type="checkbox" data-cmp="lineNumbers" /><span class="cmp--switch-track"><span class="cmp--switch-thumb"></span></span></span>
-                </label>
-                <label class="cmp--toggle-row">
-                    <span class="cmp--row-label" data-i18n="cmp.settings.line_wrap"></span>
-                    <span class="cmp--switch"><input type="checkbox" data-cmp="lineWrap" /><span class="cmp--switch-track"><span class="cmp--switch-thumb"></span></span></span>
-                </label>
-                <label class="cmp--toggle-row">
-                    <span class="cmp--row-label" data-i18n="cmp.settings.highlight_active_line"></span>
-                    <span class="cmp--switch"><input type="checkbox" data-cmp="highlightActiveLine" /><span class="cmp--switch-track"><span class="cmp--switch-thumb"></span></span></span>
-                </label>
-                <label class="cmp--toggle-row">
-                    <span class="cmp--row-label" data-i18n="cmp.settings.bracket_matching"></span>
-                    <span class="cmp--switch"><input type="checkbox" data-cmp="bracketMatching" /><span class="cmp--switch-track"><span class="cmp--switch-thumb"></span></span></span>
-                </label>
-                <label class="cmp--toggle-row">
-                    <span class="cmp--row-label" data-i18n="cmp.settings.close_brackets"></span>
-                    <span class="cmp--switch"><input type="checkbox" data-cmp="closeBrackets" /><span class="cmp--switch-track"><span class="cmp--switch-thumb"></span></span></span>
-                </label>
-                <label class="cmp--toggle-row">
-                    <span class="cmp--row-label" data-i18n="cmp.settings.code_folding"></span>
-                    <span class="cmp--switch"><input type="checkbox" data-cmp="codeFolding" /><span class="cmp--switch-track"><span class="cmp--switch-thumb"></span></span></span>
-                </label>
-                <label class="cmp--toggle-row">
-                    <span class="cmp--row-label" data-i18n="cmp.settings.fold_on_open"></span>
-                    <span class="cmp--switch"><input type="checkbox" data-cmp="foldOnOpen" /><span class="cmp--switch-track"><span class="cmp--switch-thumb"></span></span></span>
-                </label>
-                <label class="cmp--toggle-row">
-                    <span class="cmp--row-label" data-i18n="cmp.settings.autocomplete"></span>
-                    <span class="cmp--switch"><input type="checkbox" data-cmp="autocomplete" /><span class="cmp--switch-track"><span class="cmp--switch-thumb"></span></span></span>
-                </label>
-                <label class="cmp--toggle-row">
-                    <span class="cmp--row-label" data-i18n="cmp.settings.remember_fullscreen"></span>
-                    <span class="cmp--switch"><input type="checkbox" data-cmp="rememberFullscreen" /><span class="cmp--switch-track"><span class="cmp--switch-thumb"></span></span></span>
-                </label>
-
-                <div class="cmp--row cmp--row-stack">
-                    <span class="cmp--row-label" data-i18n="cmp.settings.indent_size"></span>
-                    <div class="cmp--seg" role="radiogroup" aria-label="Indent size">
-                        <button type="button" class="cmp--seg-btn" data-cmp-seg="indentSize" data-value="2"><span>2</span></button>
-                        <button type="button" class="cmp--seg-btn" data-cmp-seg="indentSize" data-value="4"><span>4</span></button>
-                        <button type="button" class="cmp--seg-btn" data-cmp-seg="indentSize" data-value="8"><span>8</span></button>
-                    </div>
-                </div>
-
-                <div class="cmp--row">
-                    <span class="cmp--row-label" data-i18n="cmp.settings.line_height"></span>
-                    <div class="cmp--slider-wrap">
-                        <input type="range" class="cmp--slider" min="1" max="2.4" step="0.1" data-cmp="lineHeight" />
-                        <span class="cmp--slider-chip"><span data-cmp-out="lineHeight">1.5</span></span>
-                    </div>
-                </div>
-            </div>
-        </section>
-
-        <section class="cmp--card" data-section="languages">
-            <header class="cmp--card-head">
-                <i class="${iconFor('languages')}"></i>
-                <h4 data-i18n="cmp.settings.section_languages"></h4>
-            </header>
-            <div class="cmp--card-body">
-                <label class="cmp--toggle-row">
-                    <span class="cmp--row-label" data-i18n="cmp.settings.field_profiles"></span>
-                    <span class="cmp--switch"><input type="checkbox" data-cmp="fieldProfiles" /><span class="cmp--switch-track"><span class="cmp--switch-thumb"></span></span></span>
-                </label>
-                <label class="cmp--row">
-                    <span class="cmp--row-label" data-i18n="cmp.settings.default_language"></span>
-                    <select class="cmp--select" data-cmp="defaultLanguage">
-                        <option value="plain" data-i18n="cmp.settings.language_plain"></option>
-                        <option value="markdown" data-i18n="cmp.settings.language_markdown"></option>
-                        <option value="css" data-i18n="cmp.settings.language_css"></option>
-                        <option value="html" data-i18n="cmp.settings.language_html"></option>
-                        <option value="json" data-i18n="cmp.settings.language_json"></option>
-                        <option value="javascript" data-i18n="cmp.settings.language_javascript"></option>
-                    </select>
-                </label>
-                <div class="cmp--row cmp--row-stack">
-                    <span class="cmp--row-label cmp--row-sublabel" data-i18n="cmp.settings.enabled_languages"></span>
-                    <div class="cmp--chip-grid">
-                        <label class="cmp--chip"><input type="checkbox" data-cmp-lang="css" /><span data-i18n="cmp.settings.language_css"></span></label>
-                        <label class="cmp--chip"><input type="checkbox" data-cmp-lang="markdown" /><span data-i18n="cmp.settings.language_markdown"></span></label>
-                        <label class="cmp--chip"><input type="checkbox" data-cmp-lang="html" /><span data-i18n="cmp.settings.language_html"></span></label>
-                        <label class="cmp--chip"><input type="checkbox" data-cmp-lang="json" /><span data-i18n="cmp.settings.language_json"></span></label>
-                        <label class="cmp--chip"><input type="checkbox" data-cmp-lang="javascript" /><span data-i18n="cmp.settings.language_javascript"></span></label>
-                    </div>
-                </div>
-            </div>
-        </section>
-
-        <section class="cmp--card" data-section="toolbar">
-            <header class="cmp--card-head">
-                <i class="${iconFor('toolbar')}"></i>
-                <h4 data-i18n="cmp.settings.section_toolbar"></h4>
-            </header>
-            <div class="cmp--card-body">
-                <label class="cmp--toggle-row">
-                    <span class="cmp--row-label" data-i18n="cmp.settings.toolbar_show"></span>
-                    <span class="cmp--switch"><input type="checkbox" data-cmp="toolbar.show" /><span class="cmp--switch-track"><span class="cmp--switch-thumb"></span></span></span>
-                </label>
-                <div class="cmp--row cmp--row-stack">
-                    <span class="cmp--row-label" data-i18n="cmp.settings.toolbar_position"></span>
-                    <div class="cmp--seg" role="radiogroup" aria-label="Toolbar position">
-                        <button type="button" class="cmp--seg-btn" data-cmp-seg="toolbar.position" data-value="top">
-                            <i class="fa-solid fa-arrow-up"></i>
-                            <span data-i18n="cmp.settings.toolbar_position_top"></span>
-                        </button>
-                        <button type="button" class="cmp--seg-btn" data-cmp-seg="toolbar.position" data-value="bottom">
-                            <i class="fa-solid fa-arrow-down"></i>
-                            <span data-i18n="cmp.settings.toolbar_position_bottom"></span>
-                        </button>
-                    </div>
-                </div>
-            </div>
-        </section>
-
-        <section class="cmp--card" data-section="mobile">
-            <header class="cmp--card-head">
-                <i class="${iconFor('mobile')}"></i>
-                <h4 data-i18n="cmp.settings.section_mobile"></h4>
-            </header>
-            <div class="cmp--card-body cmp--toggle-list">
-                <label class="cmp--toggle-row">
-                    <span class="cmp--row-label" data-i18n="cmp.settings.mobile_toolbar"></span>
-                    <span class="cmp--switch"><input type="checkbox" data-cmp="mobileToolbar" /><span class="cmp--switch-track"><span class="cmp--switch-thumb"></span></span></span>
-                </label>
-                <label class="cmp--toggle-row">
-                    <span class="cmp--row-label" data-i18n="cmp.settings.mobile_fullscreen"></span>
-                    <span class="cmp--switch"><input type="checkbox" data-cmp="fullscreenOnMobile" /><span class="cmp--switch-track"><span class="cmp--switch-thumb"></span></span></span>
-                </label>
-            </div>
-        </section>
-
-    </div>
-</div>
-`;
+const TEMPLATE = `<div class="cmp--settings inline-drawer">
+<div class="inline-drawer-toggle inline-drawer-header"><b ${i18n('title')}></b><div class="inline-drawer-icon fa-solid fa-circle-chevron-down down"></div></div>
+<div class="inline-drawer-content"><div class="cmp--set">
+<p class="cmp--set-intro" ${i18n('subtitle')}></p>
+${select('locale', 'locale', [['auto', 'locale_auto']])}
+${section('palette', 'appearance', select('theme', 'theme', THEMES.map(id => [id, `theme_${id.replace(/-/g, '_')}`])) + number('fontSize', 'font_size', 10, 28, 1))}
+${section('code', 'editor', [['lineNumbers', 'line_numbers'], ['lineWrap', 'line_wrap'], ['highlightActiveLine', 'highlight_active_line'],
+        ['bracketMatching', 'bracket_matching'], ['closeBrackets', 'close_brackets'], ['codeFolding', 'code_folding'],
+        ['foldOnOpen', 'fold_on_open'], ['autocomplete', 'autocomplete'], ['rememberFullscreen', 'remember_fullscreen']]
+        .map(([key, label]) => check(key, label)).join('')
+    + select('indentSize', 'indent_size', [[2], [4], [8]]) + number('lineHeight', 'line_height', 1, 2.4, 0.1))}
+${section('list-ul', 'languages', check('fieldProfiles', 'field_profiles')
+    + select('defaultLanguage', 'default_language', LANGUAGES.map(id => [id, `language_${id}`])))}
+${section('toolbox', 'toolbar', check('toolbar.show', 'toolbar_show')
+    + select('toolbar.position', 'toolbar_position', [['top', 'toolbar_position_top'], ['bottom', 'toolbar_position_bottom']]))}
+${section('mobile-screen', 'mobile', check('mobileToolbar', 'mobile_toolbar') + check('fullscreenOnMobile', 'mobile_fullscreen'))}
+<button type="button" class="menu_button" data-cmp-action="reset"><i class="fa-solid fa-rotate-left" aria-hidden="true"></i><span ${i18n('reset')}></span></button>
+</div></div></div>`;
 
 function getNested(obj, path) {
     return path.split('.').reduce((o, k) => (o != null ? o[k] : undefined), obj);
@@ -309,48 +101,11 @@ function setNested(obj, path, val) {
     cur[last] = val;
 }
 
-function applyTranslations(root) {
-    translateElements(root);
-}
-
 function syncInputs(root, settings) {
     root.querySelectorAll('[data-cmp]').forEach(el => {
-        const path = el.getAttribute('data-cmp');
-        const val = getNested(settings, path);
+        const val = getNested(settings, el.dataset.cmp);
         if (el.type === 'checkbox') el.checked = !!val;
         else el.value = val == null ? '' : String(val);
-        if (el.type === 'range') el.style.setProperty('--cmp-slider-pct', `${100 * (Number(el.value) - Number(el.min)) / (Number(el.max) - Number(el.min))}%`);
-    });
-    root.querySelectorAll('[data-cmp-lang]').forEach(el => {
-        const k = el.getAttribute('data-cmp-lang');
-        el.checked = !!(settings.enabledLanguages || {})[k];
-    });
-    // Font size slider output + preview
-    const fsNum = Number(settings.fontSize) || 14;
-    root.querySelectorAll('[data-cmp-out="fontSize"]').forEach(el => { el.textContent = String(fsNum); });
-    root.querySelectorAll('[data-cmp-preview="fontSize"]').forEach(el => {
-        el.style.fontSize = `${fsNum}px`;
-    });
-    // Line-height slider output (one decimal place)
-    const lhNum = Number(settings.lineHeight) || 1.5;
-    root.querySelectorAll('[data-cmp-out="lineHeight"]').forEach(el => { el.textContent = lhNum.toFixed(1); });
-    // Theme swatches — reflect active selection
-    const activeTheme = THEMES.includes(settings.theme) ? settings.theme : 'auto';
-    root.querySelectorAll('[data-cmp-theme]').forEach(el => {
-        const on = el.getAttribute('data-cmp-theme') === activeTheme;
-        el.classList.toggle('cmp--theme-active', on);
-        el.setAttribute('aria-checked', String(on));
-        el.tabIndex = on ? 0 : -1;
-    });
-    // Segmented controls
-    root.querySelectorAll('[data-cmp-seg]').forEach(el => {
-        const path = el.getAttribute('data-cmp-seg');
-        const val = el.getAttribute('data-value');
-        const on = String(getNested(settings, path)) === val;
-        el.classList.toggle('cmp--seg-btn-active', on);
-        el.setAttribute('aria-checked', String(on));
-        el.setAttribute('role', 'radio');
-        el.tabIndex = on ? 0 : -1;
     });
 }
 
@@ -373,126 +128,39 @@ export function mountSettingsPanel() {
     if (host.querySelector('.cmp--settings')) return host.querySelector('.cmp--settings');
 
     const wrap = document.createElement('div');
-    wrap.innerHTML = TEMPLATE.trim();
+    wrap.innerHTML = TEMPLATE;
     const root = wrap.firstElementChild;
     ownTranslations(root);
     host.appendChild(root);
 
     const rerender = () => {
-        applyTranslations(root);
+        translateElements(root);
         populateLocaleOptions(root);
         syncInputs(root, getSettings());
     };
     rerender();
-    root.addEventListener('keydown', event => {
-        if (!['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End'].includes(event.key)) return;
-        const group = event.target.closest('[role="radiogroup"]');
-        if (!group) return;
-        const items = [...group.querySelectorAll('[role="radio"]')];
-        const index = items.indexOf(event.target);
-        if (index < 0) return;
-        const next = event.key === 'Home' ? 0 : event.key === 'End' ? items.length - 1
-            : (index + (['ArrowLeft', 'ArrowUp'].includes(event.key) ? -1 : 1) + items.length) % items.length;
-        event.preventDefault();
-        items[next].focus();
-        items[next].click();
-    });
 
-    // Standard change handler (checkboxes, selects, range, language chips)
     root.addEventListener('change', ev => {
         const el = ev.target;
-        if (!(el instanceof HTMLElement)) return;
-        const path = el.getAttribute('data-cmp');
-        const lang = el.getAttribute('data-cmp-lang');
-        if (path) {
-            const value = el.type === 'checkbox' ? el.checked
-                : (el.type === 'number' || el.type === 'range') ? Number(el.value)
-                : el.value;
-            const patch = {};
-            setNested(patch, path, value);
-            saveSettings(patch);
-            if (path === 'locale') {
-                setLocale(detectLocale(value));
-            }
-        } else if (lang) {
-            saveSettings({ enabledLanguages: { [lang]: el.checked } });
-        }
-    });
-
-    // Live slider feedback — update chip + preview on input (before blur)
-    root.addEventListener('input', ev => {
-        const el = ev.target;
-        if (!(el instanceof HTMLInputElement)) return;
-        if (el.type !== 'range') return;
-        const path = el.getAttribute('data-cmp');
+        const path = el.dataset?.cmp;
         if (!path) return;
-        const v = Number(el.value);
-        const isFloat = el.step && Number(el.step) < 1;
-        const shown = isFloat ? v.toFixed(1) : String(v);
-        root.querySelectorAll(`[data-cmp-out="${path}"]`).forEach(o => { o.textContent = shown; });
-        root.querySelectorAll(`[data-cmp-preview="${path}"]`).forEach(p => { p.style.fontSize = `${v}px`; });
-        // Push intermediate values so the editor responds live while dragging.
+        const value = el.type === 'checkbox' ? el.checked : /^\d+(\.\d+)?$/.test(el.value) ? Number(el.value) : el.value;
         const patch = {};
-        setNested(patch, path, v);
+        setNested(patch, path, value);
+        // Write back the normalized value (e.g. out-of-range numbers).
         saveSettings(patch);
+        syncInputs(root, getSettings());
+        if (path === 'locale') setLocale(detectLocale(value));
     });
-
-    // Click-to-select theme swatches
     root.addEventListener('click', async ev => {
-        const target = ev.target instanceof Element ? ev.target : null;
-        if (!target) return;
-
-        const sw = target.closest('[data-cmp-theme]');
-        if (sw) {
-            ev.preventDefault();
-            const val = sw.getAttribute('data-cmp-theme');
-            saveSettings({ theme: val });
-            return;
-        }
-
-        const seg = target.closest('[data-cmp-seg]');
-        if (seg) {
-            ev.preventDefault();
-            const path = seg.getAttribute('data-cmp-seg');
-            const raw = seg.getAttribute('data-value');
-            // Numeric segmented controls (e.g. indentSize) must persist as numbers
-            // so editor compartments and syncInputs comparisons behave correctly.
-            const val = /^-?\d+(\.\d+)?$/.test(raw) ? Number(raw) : raw;
-            const patch = {};
-            setNested(patch, path, val);
-            saveSettings(patch);
-            return;
-        }
-
-        const action = target.closest('[data-cmp-action]');
-        if (action?.getAttribute('data-cmp-action') === 'reset') {
-            ev.preventDefault();
-            if (await confirmReset() && root.isConnected) resetSettings();
-            return;
-        }
+        if (!ev.target.closest?.('[data-cmp-action="reset"]')) return;
+        if (await confirmReset() && root.isConnected) resetSettings();
     });
 
-    // ━━━ TWO-WAY LIVE SYNC ━━━
-    // Whenever settings change (from here, from quick-settings, or from any
-    // other source), refresh our inputs so the two panels stay consistent.
+    // Refresh when settings change from the quick-settings popover or elsewhere.
     const offSettings = onSettingsChange(settings => syncInputs(root, settings));
-    const offLocale = onLocaleChange(() => rerender());
-
-    // Clean up if the drawer is ever removed
-    const mo = new MutationObserver(() => {
-        if (!root.isConnected) {
-            root.cmpCleanup();
-        }
-    });
-    mo.observe(host, { childList: true });
-    let disposed = false;
-    root.cmpCleanup = () => {
-        if (disposed) return;
-        disposed = true;
-        offSettings();
-        offLocale();
-        mo.disconnect();
-    };
+    const offLocale = onLocaleChange(rerender);
+    root.cmpCleanup = () => { offSettings(); offLocale(); };
 
     return root;
 }

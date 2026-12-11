@@ -21,8 +21,5 @@ export function resolveProfile(settings, purpose, choice = 'auto') {
 }
 
 export function profileLanguage(settings, purpose, choice, detected) {
-    const profile = profileFor(settings, purpose, choice);
-    if (profile === 'prose') return settings.enabledLanguages.markdown ? 'markdown' : 'plain';
-    if (profile === 'code' && detected === 'markdown') return 'plain';
-    return detected;
+    return profileFor(settings, purpose, choice) === 'prose' ? 'markdown' : detected;
 }

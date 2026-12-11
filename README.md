@@ -6,7 +6,7 @@ Tap **Expand** beside a SillyTavern text field to edit prompts, greetings, Markd
 
 - **Find and replace:** Press **Ctrl/Cmd+F** to jump between matches or replace them. Search by whole word, match case, or use regular expressions.
 - **Writing tools:** Format selected text, get suggestions as you type `{{` in macro-enabled fields, and count tokens with SillyTavern’s current tokenizer.
-- **Code editing:** Highlight CSS, JavaScript, JSON, HTML, and Markdown. Switch between code and prose profiles for folding, line numbers, or word wrap.
+- **Code editing:** Highlight Markdown, CSS, and HTML. Switch between code and prose profiles for folding, line numbers, or word wrap.
 - **Desktop and mobile:** Choose a theme and font size, swipe the toolbar on small screens, or edit in fullscreen. Controls are available in English and Russian.
 - **With Pocket Tweaks:** Choose a result in **Find in greetings** to open the expanded editor with the matching passage selected.
 

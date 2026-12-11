@@ -2,11 +2,11 @@
 // Fork of SillyTavern/Extension-CodeMirror (Cohee1207). Author: aceenvw.
 import './style.css';
 
-import { setupCodeMirror } from './editor.js';
 import { loadSettings, mountSettingsPanel, onSettingsChange } from './settings.js';
 import { registerDict, setLocale, detectLocale } from './i18n.js';
 import { META } from './build-info.js';
 import { createScope } from './lifecycle.js';
+import { fail } from './log.js';
 
 import enUS from '../i18n/en-us.json';
 import ruRU from '../i18n/ru-ru.json';
@@ -21,23 +21,35 @@ const STATE = {
 };
 const scope = createScope();
 const editors = new Map();
+const pending = new Map();
 
-function applyLocaleFromSettings() {
-    const s = loadSettings();
-    setLocale(detectLocale(s.locale));
+// The editor (CodeMirror + languages) is a separate chunk fetched on first use.
+let setupCodeMirror = null;
+let loading = null;
+const preload = (event) => { if (event.target.closest?.('.editor_maximize')) loadEditor().catch(() => {}); };
+function loadEditor() {
+    return (loading ||= import(/* webpackChunkName: "editor" */ './editor.js').then((module) => {
+        setupCodeMirror = module.setupCodeMirror;
+        document.removeEventListener('pointerdown', preload, true);
+    }, (error) => { loading = null; throw error; }));
+}
+
+function attach(target, dialog) {
+    if (!scope.alive || editors.has(target) || !target.isConnected) return;
+    const handle = setupCodeMirror(target, dialog, { onCleanup: () => editors.delete(target) });
+    if (handle) editors.set(target, { ...handle, dialog });
 }
 
 function processAddedNode(node) {
-    if (!scope.alive) return;
-    if (!(node instanceof HTMLElement)) return;
-    if (node.closest('.cmp--host, .cmp--settings')) return;
+    if (!scope.alive || !(node instanceof HTMLElement)) return;
     const targets = node.matches('textarea.maximized_textarea') ? [node]
         : node.querySelectorAll('textarea.maximized_textarea');
     for (const target of targets) {
         const dialog = target.closest('dialog');
-        if (!dialog || editors.has(target) || target.classList.contains('displayNone')) continue;
-        const handle = setupCodeMirror(target, dialog, { onCleanup: () => editors.delete(target) });
-        if (handle) editors.set(target, { ...handle, dialog });
+        if (!dialog || editors.has(target) || pending.has(target) || target.classList.contains('displayNone')) continue;
+        if (setupCodeMirror) { attach(target, dialog); continue; }
+        pending.set(target, loadEditor().then(() => attach(target, dialog), (error) => fail('load editor', error))
+            .finally(() => pending.delete(target)));
     }
 }
 
@@ -54,9 +66,9 @@ function startObserver() {
                 if (!target.isConnected || !handle.dialog.isConnected) handle.cleanup();
             }
         }
-        if (!STATE.settingsRoot?.isConnected) tryMountSettings();
     });
-    STATE.observer.observe(document.body, { childList: true, subtree: true });
+    // SillyTavern appends expanded-editor dialogs directly to <body>.
+    STATE.observer.observe(document.body, { childList: true });
 
     // Catch dialogs already mounted before observer started.
     document.querySelectorAll('dialog').forEach(processAddedNode);
@@ -77,13 +89,11 @@ function init() {
     if (STATE.ready || !scope.alive) return;
     STATE.ready = true;
 
-    loadSettings();
-    applyLocaleFromSettings();
-
+    setLocale(detectLocale(loadSettings().locale));
     startObserver();
     tryMountSettings();
-
-    scope.defer(onSettingsChange(() => applyLocaleFromSettings()));
+    scope.listen(document, 'pointerdown', preload, true);
+    scope.defer(onSettingsChange(settings => setLocale(detectLocale(settings.locale))));
 }
 
 // Multi-trigger init. Idempotent via STATE.ready guard.
@@ -97,8 +107,9 @@ try {
     const ev = ctx?.eventSource;
     const types = ctx?.eventTypes || ctx?.event_types;
     if (ev && types?.APP_READY) {
-        ev.on(types.APP_READY, init);
-        scope.defer(() => ev.removeListener(types.APP_READY, init));
+        const ready = () => { init(); tryMountSettings(); };
+        ev.on(types.APP_READY, ready);
+        scope.defer(() => ev.removeListener(types.APP_READY, ready));
     }
 } catch { /* ignore */ }
 
@@ -119,10 +130,16 @@ try {
         version: META.version,
         author: META.author,
         selectRange(target, from, to) {
-            const view = editors.get(target)?.editor;
-            if (!view || !Number.isInteger(from) || !Number.isInteger(to) || from < 0 || to < from || to > view.state.doc.length) return false;
-            view.dispatch({ selection: { anchor: from, head: to }, scrollIntoView: true });
-            view.focus();
+            const select = () => {
+                const view = editors.get(target)?.editor;
+                if (!view || !Number.isInteger(from) || !Number.isInteger(to) || from < 0 || to < from || to > view.state.doc.length) return false;
+                view.dispatch({ selection: { anchor: from, head: to }, scrollIntoView: true });
+                view.focus();
+                return true;
+            };
+            const wait = pending.get(target);
+            if (!wait) return select();
+            wait.then(select);
             return true;
         },
         stopObserver,

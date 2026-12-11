@@ -10,7 +10,8 @@ test('profiles are opt-in and manual choices affect only the current editor', ()
     assert.equal(settings.closeBrackets, true);
     assert.equal(resolveProfile({ ...settings, fieldProfiles: true }, 'css').lineWrap, false);
     assert.equal(resolveProfile({ ...settings, fieldProfiles: true }, 'css', 'none').lineWrap, true);
-    assert.equal(profileLanguage(settings, 'prose', 'code', 'markdown'), 'plain');
+    assert.equal(profileLanguage(settings, 'css', 'prose', 'css'), 'markdown');
+    assert.equal(profileLanguage(settings, 'prose', 'code', 'markdown'), 'markdown');
 });
 test('explicit settings, including values equal to defaults, take precedence over presets', () => {
     const settings = patchSettings(normalizeSettings({ fieldProfiles: true }), { closeBrackets: true, lineNumbers: true });

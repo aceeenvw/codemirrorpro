@@ -1,5 +1,16 @@
 # Changelog
 
+## 2.5.0 — Lighter and faster (2026-12)
+
+- The editor loads only when you first expand a field, so SillyTavern starts lighter.
+- Nothing runs in the background while the editor is closed, including while chats stream.
+- Smoother typing: mobile detection is checked once and the word count updates at most every 300 ms.
+- Languages are now Markdown, CSS and HTML. The "Enabled languages" chips are gone.
+- The settings drawer is compact: collapsible sections built from SillyTavern's native checkboxes, dropdowns and number fields.
+- The line height value in quick settings always shows one decimal.
+
+---
+
 ## 2.4.0 — Text actions, CSS/Markdown editor options, toolbar scroll arrows (2026-06)
 
 ### ✦ New features

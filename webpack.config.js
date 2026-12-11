@@ -8,8 +8,11 @@ module.exports = (_env, argv) => {
         output: {
             path: path.join(__dirname, 'dist/'),
             filename: 'index.js',
+            chunkFilename: '[name].js',
+            module: true,
             clean: true,
         },
+        experiments: { outputModule: true },
         module: {
             rules: [
                 {
@@ -25,9 +28,8 @@ module.exports = (_env, argv) => {
         performance: { hints: false },
         stats: 'minimal',
         devtool: isDev ? 'source-map' : false,
-        // SillyTavern loads a single JS file per manifest.json `js` entry.
-        // We inline all dynamic imports into the main bundle so no chunk
-        // files need to be fetched at runtime.
+        // SillyTavern loads dist/index.js as a module; the editor chunk is
+        // fetched next to it on first use.
         optimization: {
             minimize: !isDev,
             usedExports: true,

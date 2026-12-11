@@ -31,7 +31,6 @@ export function setupCodeMirror(target, dialog, { onCleanup } = {}) {
     let editor;
     let toolbar;
     let closePopover = null;
-    let languageRequest = 0;
     const wasHidden = target.classList.contains('displayNone');
     const hadDialogClass = dialog?.classList.contains('cmp--active-dialog');
     let host;
@@ -83,14 +82,13 @@ export function setupCodeMirror(target, dialog, { onCleanup } = {}) {
     const clampIndent = (n) => Math.max(1, Math.min(8, Number(n) || 4));
     const clampLineHeight = (n) => Math.max(1, Math.min(2.4, Number(n) || 1.5));
 
-    const fontTheme = (px, lh) => EditorView.theme({
-        '.cm-content': {
-            fontSize: `${isMobileDevice() ? Math.max(16, px) : px}px`,
-            fontFamily: 'var(--monoFontFamily)',
-            lineHeight: String(clampLineHeight(lh)),
-        },
-        '.cm-gutters': { fontSize: `${isMobileDevice() ? Math.max(16, px) : px}px`, fontFamily: 'var(--monoFontFamily)' },
-    });
+    const fontTheme = (px, lh) => {
+        const fontSize = `${isMobileDevice() ? Math.max(16, px) : px}px`;
+        return EditorView.theme({
+            '.cm-content': { fontSize, fontFamily: 'var(--monoFontFamily)', lineHeight: String(clampLineHeight(lh)) },
+            '.cm-gutters': { fontSize, fontFamily: 'var(--monoFontFamily)' },
+        });
+    };
 
     const indentExt = (n) => {
         const size = clampIndent(n);
@@ -139,7 +137,7 @@ export function setupCodeMirror(target, dialog, { onCleanup } = {}) {
             autocompleteComp.of(autocompleteExt(settings.autocomplete)),
             themeComp.of(getTheme(settings.theme).extension),
             fontComp.of(fontTheme(settings.fontSize || 14, settings.lineHeight)),
-            langComp.of([]),
+            langComp.of(loadLanguageExtension(initialLang) || []),
             EditorView.updateListener.of((update) => {
                 if (update.docChanged && !syncing) {
                     syncing = true;
@@ -206,19 +204,13 @@ export function setupCodeMirror(target, dialog, { onCleanup } = {}) {
     };
 
     let currentLang = initialLang;
-    let desiredLanguage = initialLang;
-    const setLanguage = async (id, fold = false) => {
-        desiredLanguage = id;
-        const request = ++languageRequest;
-        const ext = await loadLanguageExtension(id);
-        if (!scope.alive || request !== languageRequest) return;
+    const setLanguage = (id) => {
         currentLang = id;
         host.dataset.cmpLang = id;
-        editor.dispatch({ effects: langComp.reconfigure(ext || []) });
-        toolbar?.updateLangChip();
-        if (fold) maybeFoldOnOpen();
+        editor.dispatch({ effects: langComp.reconfigure(loadLanguageExtension(id) || []) });
+        toolbar.updateLangChip();
     };
-    setLanguage(initialLang, true);
+    maybeFoldOnOpen();
 
     // Focus after first paint without changing the current selection.
     scope.frame(() => {
@@ -251,21 +243,24 @@ export function setupCodeMirror(target, dialog, { onCleanup } = {}) {
         settings,
         getLanguage: () => currentLang,
         markdownEnabled: () => currentLang === 'markdown' || target.classList.contains('mdHotkeys') || getFieldPurpose(target) === 'prose',
-        onFormatClick: (anchor) => togglePopover('format', () => openFormatPicker(host, anchor, editor)),
+        onFormatClick: (anchor) => togglePopover('format', () => openMenu(host, anchor,
+            FORMATS.map(({ id, marker }) => ({ id: marker, label: t(`cmp.format.${id}`) })), null, (marker) => formatSelection(editor, marker))),
         getProfile: () => profileFor(getSettings(), purpose, profileChoice),
-        onProfileClick: (anchor) => togglePopover('profile', () => openProfilePicker(host, anchor, profileChoice, (choice) => {
-            profileChoice = choice;
-            applyLiveSettings(getSettings());
-        })),
+        onProfileClick: (anchor) => togglePopover('profile', () => openMenu(host, anchor,
+            ['auto', 'none', 'prose', 'code'].map(id => ({ id, label: t(`cmp.profile.${id}`) })), profileChoice, (choice) => {
+                profileChoice = choice;
+                applyLiveSettings(getSettings());
+            })),
         onSettingsClick: (anchor) => togglePopover('settings', () => openQuickSettings(host, anchor)),
         // Persist the fullscreen choice only when the "remember" option is enabled.
         onFullscreenChange: (on) => {
             if (getSettings().rememberFullscreen) saveSettings({ fullscreenState: on });
         },
-        onLanguageClick: (anchor) => togglePopover('language', () => openLangPicker(host, anchor, currentLang, (id) => {
-            languageChosen = true;
-            setLanguage(id);
-        })),
+        onLanguageClick: (anchor) => togglePopover('language', () => openMenu(host, anchor,
+            LANGUAGES.map(id => ({ id, label: t(`cmp.settings.language_${id}`) })), currentLang, (id) => {
+                languageChosen = true;
+                setLanguage(id);
+            })),
     });
 
     const placeToolbar = (next) => {
@@ -325,7 +320,7 @@ export function setupCodeMirror(target, dialog, { onCleanup } = {}) {
         toolbar.updateProfile();
         if (!languageChosen && profileChanged) {
             const id = profileLanguage(raw, purpose, profileChoice, detectLanguage(target, raw));
-            if (id !== desiredLanguage) setLanguage(id);
+            if (id !== currentLang) setLanguage(id);
         }
     };
     scope.defer(onSettingsChange(applyLiveSettings));
@@ -398,46 +393,15 @@ function openQuickSettings(host, anchor) {
             <span data-i18n="cmp.settings.quick_title"></span>
         </div>
 
+        ${[['lineNumbers', 'line_numbers'], ['lineWrap', 'line_wrap'], ['codeFolding', 'code_folding'],
+            ['foldOnOpen', 'fold_on_open'], ['autocomplete', 'autocomplete']].map(([key, label]) => `
         <label class="cmp--row">
-            <span data-i18n="cmp.settings.line_numbers"></span>
+            <span data-i18n="cmp.settings.${label}"></span>
             <span class="cmp--qs-switch">
-                <input type="checkbox" data-qs="lineNumbers" />
+                <input type="checkbox" data-qs="${key}" />
                 <span class="cmp--qs-track"><span class="cmp--qs-thumb"></span></span>
             </span>
-        </label>
-
-        <label class="cmp--row">
-            <span data-i18n="cmp.settings.line_wrap"></span>
-            <span class="cmp--qs-switch">
-                <input type="checkbox" data-qs="lineWrap" />
-                <span class="cmp--qs-track"><span class="cmp--qs-thumb"></span></span>
-            </span>
-        </label>
-
-        <label class="cmp--row">
-            <span data-i18n="cmp.settings.code_folding"></span>
-            <span class="cmp--qs-switch">
-                <input type="checkbox" data-qs="codeFolding" />
-                <span class="cmp--qs-track"><span class="cmp--qs-thumb"></span></span>
-            </span>
-        </label>
-
-        <label class="cmp--row">
-            <span data-i18n="cmp.settings.fold_on_open"></span>
-            <span class="cmp--qs-switch">
-                <input type="checkbox" data-qs="foldOnOpen" />
-                <span class="cmp--qs-track"><span class="cmp--qs-thumb"></span></span>
-            </span>
-        </label>
-
-        <label class="cmp--row">
-            <span data-i18n="cmp.settings.autocomplete"></span>
-            <span class="cmp--qs-switch">
-                <input type="checkbox" data-qs="autocomplete" />
-                <span class="cmp--qs-track"><span class="cmp--qs-thumb"></span></span>
-            </span>
-        </label>
-
+        </label>`).join('')}
         <div class="cmp--row">
             <span data-i18n="cmp.settings.font_size"></span>
             <span class="cmp--qs-slider-wrap">
@@ -457,71 +421,39 @@ function openQuickSettings(host, anchor) {
         <label class="cmp--row">
             <span data-i18n="cmp.settings.theme"></span>
             <select data-qs="theme">
-                <option value="auto"></option>
-                <option value="one-dark">One Dark</option>
-                <option value="solarized-light">Solarized Light</option>
-                <option value="solarized-dark">Solarized Dark</option>
-                <option value="github-light">GitHub Light</option>
-                <option value="github-dark">GitHub Dark</option>
-                <option value="dracula">Dracula</option>
+                ${THEME_IDS.map(id => `<option value="${id}" data-i18n="cmp.settings.theme_${id.replace(/-/g, '_')}"></option>`).join('')}
             </select>
         </label>
     `;
     ownTranslations(pop);
 
     const themeSel = pop.querySelector('[data-qs="theme"]');
-    // Localize both the "Follow SillyTavern" option and all data-i18n spans
-    const refreshLabels = () => {
-        translateElements(pop);
-        themeSel.options[0].textContent = t('cmp.settings.theme_auto');
-    };
-    refreshLabels();
+    translateElements(pop);
 
     // Write current settings into the controls
     const syncFromSettings = (s) => {
-        const fsz = Math.max(10, Math.min(28, Number(s.fontSize) || 14));
-        const lh = Math.max(1, Math.min(2.4, Number(s.lineHeight) || 1.5));
-        pop.querySelector('[data-qs="lineNumbers"]').checked = !!s.lineNumbers;
-        pop.querySelector('[data-qs="lineWrap"]').checked = !!s.lineWrap;
-        pop.querySelector('[data-qs="codeFolding"]').checked = !!s.codeFolding;
-        pop.querySelector('[data-qs="foldOnOpen"]').checked = !!s.foldOnOpen;
-        pop.querySelector('[data-qs="autocomplete"]').checked = !!s.autocomplete;
-        const slider = pop.querySelector('[data-qs="fontSize"]');
-        slider.value = String(fsz);
-        pop.querySelector('[data-qs-out="fontSize"]').textContent = String(fsz);
-        const lhSlider = pop.querySelector('[data-qs="lineHeight"]');
-        lhSlider.value = String(lh);
-        pop.querySelector('[data-qs-out="lineHeight"]').textContent = lh.toFixed(1);
-        themeSel.value = THEME_IDS.includes(s.theme) ? s.theme : 'auto';
+        pop.querySelectorAll('input[type="checkbox"]').forEach(el => { el.checked = !!s[el.dataset.qs]; });
+        for (const [key, digits] of [['fontSize', 0], ['lineHeight', 1]]) {
+            pop.querySelector(`[data-qs="${key}"]`).value = String(s[key]);
+            pop.querySelector(`[data-qs-out="${key}"]`).textContent = s[key].toFixed(digits);
+        }
+        themeSel.value = s.theme;
     };
     syncFromSettings(getSettings());
 
-    // Committed changes (checkbox toggle, select change, slider release)
-    pop.addEventListener('change', (ev) => {
+    // Sliders save while dragging; syncFromSettings refreshes their chips.
+    const onValue = (ev) => {
         const el = ev.target;
-        const key = el.getAttribute('data-qs');
-        if (!key) return;
-        const v = el.type === 'checkbox' ? el.checked
-            : (el.type === 'number' || el.type === 'range') ? Number(el.value)
-            : el.value;
-        saveSettings({ [key]: v });
-    });
-
-    // Live slider dragging — push intermediate values so the editor updates in real time
-    pop.addEventListener('input', (ev) => {
-        const el = ev.target;
-        if (!(el instanceof HTMLInputElement) || el.type !== 'range') return;
-        const key = el.getAttribute('data-qs');
-        if (!key) return;
-        const v = Number(el.value);
-        const out = pop.querySelector(`[data-qs-out="${key}"]`);
-        if (out) out.textContent = String(v);
-        saveSettings({ [key]: v });
-    });
+        const key = el.getAttribute?.('data-qs');
+        if (!key || (ev.type === 'input' && el.type !== 'range')) return;
+        saveSettings({ [key]: el.type === 'checkbox' ? el.checked : el.type === 'range' ? Number(el.value) : el.value });
+    };
+    pop.addEventListener('change', onValue);
+    pop.addEventListener('input', onValue);
 
     // Keep popover in sync if the main ST drawer changes these same settings
-    const offSync = onSettingsChange((s) => syncFromSettings(s));
-    const offLocale = onLocaleChange(refreshLabels);
+    const offSync = onSettingsChange(syncFromSettings);
+    const offLocale = onLocaleChange(() => translateElements(pop));
 
     // Swallow clicks so the outside-click handler doesn't close us
     pop.addEventListener('click', e => e.stopPropagation());
@@ -531,64 +463,20 @@ function openQuickSettings(host, anchor) {
     return bindPopover(pop, anchor, [offSync, offLocale]);
 }
 
-function openLangPicker(host, anchor, current, onPick) {
+function openMenu(host, anchor, items, current, onPick) {
     const menu = document.createElement('div');
     menu.className = 'cmp--lang-menu';
     menu.setAttribute('role', 'menu');
     let close;
-    LANGUAGES.forEach(id => {
+    for (const { id, label } of items) {
         const item = document.createElement('button');
         item.type = 'button';
-        item.setAttribute('role', 'menuitem');
         item.className = 'cmp--lang-item' + (id === current ? ' cmp--active' : '');
-        item.textContent = id === 'plain' ? t('cmp.settings.language_plain') : id.toUpperCase();
+        item.setAttribute('role', current === null ? 'menuitem' : 'menuitemradio');
+        if (current !== null) item.setAttribute('aria-checked', String(id === current));
         if (id === current) item.setAttribute('aria-current', 'true');
-        item.addEventListener('click', (e) => {
-            e.preventDefault();
-            close();
-            onPick(id);
-        });
-        menu.appendChild(item);
-    });
-    host.appendChild(menu);
-
-    close = bindPopover(menu, anchor);
-    return close;
-}
-
-function openFormatPicker(host, anchor, editor) {
-    const menu = document.createElement('div');
-    menu.className = 'cmp--lang-menu';
-    menu.setAttribute('role', 'menu');
-    let close;
-    for (const format of FORMATS) {
-        const item = document.createElement('button');
-        item.type = 'button';
-        item.className = 'cmp--lang-item';
-        item.setAttribute('role', 'menuitem');
-        item.textContent = t(`cmp.format.${format.id}`);
-        item.addEventListener('click', () => { close(false); formatSelection(editor, format.marker); });
-        menu.appendChild(item);
-    }
-    host.appendChild(menu);
-    close = bindPopover(menu, anchor);
-    return close;
-}
-
-function openProfilePicker(host, anchor, current, onPick) {
-    const menu = document.createElement('div');
-    menu.className = 'cmp--lang-menu';
-    menu.setAttribute('role', 'menu');
-    let close;
-    for (const id of ['auto', 'none', 'prose', 'code']) {
-        const item = document.createElement('button');
-        item.type = 'button';
-        item.className = 'cmp--lang-item';
-        item.setAttribute('role', 'menuitemradio');
-        item.setAttribute('aria-checked', String(id === current));
-        if (id === current) item.setAttribute('aria-current', 'true');
-        item.textContent = t(`cmp.profile.${id}`);
-        item.addEventListener('click', () => { close(); onPick(id); });
+        item.textContent = label;
+        item.addEventListener('click', (e) => { e.preventDefault(); close(current !== null); onPick(id); });
         menu.appendChild(item);
     }
     host.appendChild(menu);

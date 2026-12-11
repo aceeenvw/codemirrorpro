@@ -74,8 +74,8 @@ export function translateElements(root) {
         element.title = t(element.getAttribute('data-cmp-i18n-title'));
         element.setAttribute('aria-label', element.title);
     });
-    root.querySelectorAll('input[type="range"], [role="radiogroup"]').forEach(element => {
-        const row = element.closest('.cmp--row, .cmp--slider-row, .cmp--field, .cmp--card-body');
+    root.querySelectorAll('input[type="range"]').forEach(element => {
+        const row = element.closest('.cmp--row');
         const label = row?.querySelector('[data-cmp-i18n]');
         if (label) element.setAttribute('aria-label', label.textContent);
     });
